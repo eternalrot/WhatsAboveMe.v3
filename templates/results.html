@@ -1,0 +1,414 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<!-- Observer data stored for JavaScript -->
+<div id="observer-data"
+     data-lat="{{ lat }}"
+     data-lon="{{ lon }}"
+     data-elev="{{ elev }}"
+     style="display: none;">
+</div>
+
+<!-- Time bar -->
+<div class="time-bar" id="time-bar">
+    <div>🕐 UTC: <span id="utc-time">{{ utc_time }}</span></div>
+    <div>🌍 Local: <span id="local-time">{{ local_time }}</span></div>
+    <div>📍 <span>{{ lat }}°N, {{ lon }}°E, {{ elev }}m</span></div>
+    <div style="margin-left: auto;">
+        <span id="refresh-status" style="color: #666; font-size: 0.8rem;">
+            🔄 Next update in 30s
+        </span>
+    </div>
+</div>
+
+<!-- Summary cards -->
+<div class="info-row">
+    <div class="info-card">
+        <div class="value">{{ positions | length }}</div>
+        <div class="label">Satellites Tracked</div>
+    </div>
+    <div class="info-card">
+        <div class="value" id="visible-count">{{ visible_count }}</div>
+        <div class="label">Currently Visible</div>
+    </div>
+    <div class="info-card">
+        <div class="value passes">{{ passes | length }}</div>
+        <div class="label">Passes in 24h</div>
+    </div>
+</div>
+
+<!-- Interactive map -->
+<div class="section">
+    <h2>🗺️ SATELLITE MAP</h2>
+    <div class="map-container">
+        <iframe src="{{ map_url }}" id="sat-map"></iframe>
+    </div>
+</div>
+
+<!-- Charts row -->
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 24px;">
+
+    <!-- Distance bar chart -->
+    <div class="section" style="margin-bottom: 0;">
+        <h2>📊 DISTANCES</h2>
+        <canvas id="distanceChart" height="300"></canvas>
+    </div>
+
+    <!-- Sky map polar chart -->
+    <div class="section" style="margin-bottom: 0;">
+        <h2>🎯 SKY MAP</h2>
+        <canvas id="skyChart" height="300"></canvas>
+    </div>
+
+</div>
+
+<!-- Satellite positions table -->
+<div class="section">
+    <h2>
+        🛰️ SATELLITE POSITIONS
+        <span id="last-update"
+              style="font-size: 0.75rem; color: #666;
+                     font-weight: normal; margin-left: 12px;">
+        </span>
+    </h2>
+    <table>
+        <thead>
+            <tr>
+                <th>Name</th>
+                <th>Status</th>
+                <th>Elevation</th>
+                <th>Azimuth</th>
+                <th>Distance</th>
+                <th>Height</th>
+            </tr>
+        </thead>
+        <tbody id="positions-table">
+            {% for pos in positions %}
+            <tr>
+                <td>{{ pos.name }}</td>
+                <td>
+                    {% if pos.altitude > 10 %}
+                        <span class="badge badge-visible">👁️ Visible</span>
+                    {% elif pos.altitude > 0 %}
+                        <span class="badge badge-horizon">🟡 Horizon</span>
+                    {% else %}
+                        <span class="badge badge-hidden">Below</span>
+                    {% endif %}
+                </td>
+                <td>{{ "%.1f"|format(pos.altitude) }}°</td>
+                <td>{{ "%.1f"|format(pos.azimuth) }}°</td>
+                <td>{{ "{:,.0f}".format(pos.distance) }} km</td>
+                <td>{{ "{:,.0f}".format(pos.height_km) }} km</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+
+<!-- Upcoming passes table -->
+<div class="section">
+    <h2>🔭 UPCOMING PASSES (next 24h)</h2>
+    {% if passes %}
+    <table>
+        <thead>
+            <tr>
+                <th>Satellite</th>
+                <th>AOS (UTC)</th>
+                <th>Duration</th>
+                <th>Max Elevation</th>
+                <th>Quality</th>
+                <th>In</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for p in passes %}
+            <tr>
+                <td>{{ p.name }}</td>
+                <td>{{ p.aos }}</td>
+                <td>{{ "%.1f"|format(p.duration_min) }} min</td>
+                <td>{{ "%.1f"|format(p.max_elevation) }}°</td>
+                <td>
+                    {% if p.max_elevation >= 60 %}
+                        <span class="stars-3">⭐⭐⭐ Excellent</span>
+                    {% elif p.max_elevation >= 30 %}
+                        <span class="stars-2">⭐⭐ Good</span>
+                    {% else %}
+                        <span class="stars-1">⭐ Low</span>
+                    {% endif %}
+                </td>
+                <td>{{ p.time_until }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p style="color: #888;">No passes found in the next 24 hours.</p>
+    {% endif %}
+</div>
+
+<!-- Back button -->
+<a href="/" style="text-decoration: none;">
+    <button class="btn btn-primary">← Track Another Location</button>
+</a>
+
+<!-- ── Live refresh JavaScript ── -->
+<script>
+    const obs  = document.getElementById("observer-data");
+    const LAT  = obs.dataset.lat;
+    const LON  = obs.dataset.lon;
+    const ELEV = obs.dataset.elev;
+
+    const REFRESH_SECONDS = 30;
+    let countdown = REFRESH_SECONDS;
+
+    function getBadge(altitude) {
+        if (altitude > 10) {
+            return '<span class="badge badge-visible">👁️ Visible</span>';
+        } else if (altitude > 0) {
+            return '<span class="badge badge-horizon">🟡 Horizon</span>';
+        } else {
+            return '<span class="badge badge-hidden">Below</span>';
+        }
+    }
+
+    function formatNumber(n) {
+        return Math.round(n).toLocaleString();
+    }
+
+    async function refreshPositions() {
+        const statusEl = document.getElementById("refresh-status");
+        statusEl.textContent = "🔄 Updating...";
+        statusEl.style.color = "#ff4444";
+
+        try {
+            const url      = `/api/positions?lat=${LAT}&lon=${LON}&elev=${ELEV}`;
+            const response = await fetch(url);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+
+            // Update time and counters
+            document.getElementById("utc-time").textContent     = data.utc_time;
+            document.getElementById("local-time").textContent   = data.local_time;
+            document.getElementById("visible-count").textContent = data.visible_count;
+
+            // Rebuild positions table
+            const tbody = document.getElementById("positions-table");
+            tbody.innerHTML = data.positions.map(pos => `
+                <tr>
+                    <td>${pos.name}</td>
+                    <td>${getBadge(pos.altitude)}</td>
+                    <td>${pos.altitude.toFixed(1)}°</td>
+                    <td>${pos.azimuth.toFixed(1)}°</td>
+                    <td>${formatNumber(pos.distance)} km</td>
+                    <td>${formatNumber(pos.height_km)} km</td>
+                </tr>
+            `).join("");
+
+            const now = new Date().toLocaleTimeString();
+            document.getElementById("last-update").textContent = `last updated: ${now}`;
+
+            // Reload map iframe with cache-busting timestamp
+            // ?t=... forces browser to reload instead of using cached version
+            const iframe = document.getElementById("sat-map");
+            iframe.src = `/static/map.html?t=${Date.now()}`;
+
+            statusEl.textContent = "✅ Live";
+            statusEl.style.color = "#ff4444";
+
+        } catch (error) {
+            console.error("Refresh error:", error);
+            statusEl.textContent = "⚠️ Update failed";
+            statusEl.style.color = "#888";
+        }
+
+        // Reset countdown after refresh
+        countdown = REFRESH_SECONDS;
+    }
+
+    // Countdown timer — ticks every second
+    function tickCountdown() {
+        countdown--;
+
+        const statusEl = document.getElementById("refresh-status");
+
+        // Don't overwrite "Updating..." message
+        if (statusEl.textContent.includes("Updating")) return;
+
+        if (countdown <= 0) {
+            refreshPositions();
+        } else {
+            statusEl.textContent = `🔄 Next update in ${countdown}s`;
+            statusEl.style.color = "#666";
+        }
+    }
+
+    // Start the countdown ticker
+    setInterval(tickCountdown, 1000);
+
+    // ── Chart.js setup ──────────────────────────────────
+
+    // Load Chart.js from CDN
+    const chartScript = document.createElement("script");
+    chartScript.src   = "https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js";
+    chartScript.onload = () => initCharts();
+    document.head.appendChild(chartScript);
+
+    // Initial chart data from Flask (rendered server-side)
+    const INITIAL_POSITIONS = {{ positions_for_js | safe }};
+
+    let distanceChartInstance = null;
+    let skyChartInstance      = null;
+
+    function initCharts() {
+        renderDistanceChart(INITIAL_POSITIONS);
+        renderSkyChart(INITIAL_POSITIONS);
+    }
+
+    function renderDistanceChart(positions) {
+        // Sort by distance — closest first
+        const sorted = [...positions].sort((a, b) => a.distance - b.distance);
+
+        const labels = sorted.map(p => p.name);
+        const values = sorted.map(p => p.distance);
+        const colors = sorted.map(p =>
+            p.altitude > 0 ? "#ff4444" : "#591616"
+        );
+
+        const ctx = document.getElementById("distanceChart").getContext("2d");
+
+        // Destroy previous chart if exists (needed for live refresh)
+        if (distanceChartInstance) distanceChartInstance.destroy();
+
+        distanceChartInstance = new Chart(ctx, {
+            type: "bar",
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: "Distance (km)",
+                    data: values,
+                    backgroundColor: colors,
+                    borderColor: colors,
+                    borderWidth: 1,
+                    borderRadius: 4,
+                }]
+            },
+            options: {
+                indexAxis: "y",   // horizontal bars
+                responsive: true,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx =>
+                                ` ${Math.round(ctx.raw).toLocaleString()} km`
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        ticks: { color: "#888", font: { size: 10 } },
+                        grid:  { color: "#222" },
+                        title: {
+                            display: true,
+                            text: "Distance from observer (km)",
+                            color: "#888",
+                            font: { size: 10 }
+                        }
+                    },
+                    y: {
+                        ticks: { color: "#ccc", font: { size: 10 } },
+                        grid:  { color: "#222" },
+                    }
+                },
+                backgroundColor: "transparent",
+            }
+        });
+    }
+
+    function renderSkyChart(positions) {
+        // Sky map: show elevation angle for each satellite
+        // Sorted by azimuth to go around the compass
+        const sorted = [...positions].sort((a, b) => a.azimuth - b.azimuth);
+
+        // Only show satellites with positive elevation more prominently
+        const labels = sorted.map(p => {
+            const dirs = ["N","NE","E","SE","S","SW","W","NW"];
+            const dir  = dirs[Math.round(p.azimuth / 45) % 8];
+            return `${p.name} (${dir})`;
+        });
+
+        const values = sorted.map(p =>
+            p.altitude > 0 ? p.altitude : 0
+        );
+
+        const colors = sorted.map(p =>
+            p.altitude > 10 ? "#ff4444" :
+            p.altitude > 0  ? "#aa2222" :
+                              "#2e2d2d"
+        );
+
+        const ctx = document.getElementById("skyChart").getContext("2d");
+
+        if (skyChartInstance) skyChartInstance.destroy();
+
+        skyChartInstance = new Chart(ctx, {
+            type: "polarArea",
+            data: {
+                labels: labels,
+                datasets: [{
+                    label: "Elevation (°)",
+                    data: values,
+                    backgroundColor: colors.map(c => c + "cc"),
+                    borderColor: colors,
+                    borderWidth: 1,
+                }]
+            },
+            options: {
+                responsive: true,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx =>
+                                ` Elevation: ${ctx.raw.toFixed(1)}°`
+                        }
+                    }
+                },
+                scales: {
+                    r: {
+                        ticks: {
+                            color: "#888",
+                            font: { size: 9 },
+                            backdropColor: "transparent",
+                        },
+                        grid:  { color: "#333" },
+                        angleLines: { color: "#333" },
+                    }
+                }
+            }
+        });
+    }
+
+    // Update charts when positions refresh
+    const originalRefresh = refreshPositions;
+    refreshPositions = async function() {
+        await originalRefresh();
+
+        // Get latest data and update charts
+        try {
+            const url      = `/api/positions?lat=${LAT}&lon=${LON}&elev=${ELEV}`;
+            const response = await fetch(url);
+            const data     = await response.json();
+            if (data.positions && distanceChartInstance) {
+                renderDistanceChart(data.positions);
+                renderSkyChart(data.positions);
+            }
+        } catch (e) {
+            console.error("Chart update error:", e);
+        }
+    };
+
+</script>
+
+{% endblock %}

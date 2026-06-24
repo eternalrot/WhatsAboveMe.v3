@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+<!-- Statistics cards -->
+<div class="info-row" style="grid-template-columns: repeat(4, 1fr);">
+    <div class="info-card">
+        <div class="value">{{ stats.total_searches }}</div>
+        <div class="label">Total Searches</div>
+    </div>
+    <div class="info-card">
+        <div class="value">{{ stats.avg_visible }}</div>
+        <div class="label">Avg Visible</div>
+    </div>
+    <div class="info-card">
+        <div class="value" style="font-size: 1.1rem;">
+            {{ stats.top_location.location_name if stats.top_location else "—" }}
+        </div>
+        <div class="label">Top Location</div>
+    </div>
+    <div class="info-card">
+        <div class="value" style="font-size: 1.1rem;">
+            {{ stats.top_satellite.satellite_name if stats.top_satellite else "—" }}
+        </div>
+        <div class="label">Most Tracked</div>
+    </div>
+</div>
+
+<!-- Best pass ever -->
+{% if stats.best_pass %}
+<div class="section" style="margin-bottom: 24px;">
+    <h2>⭐ BEST PASS EVER RECORDED</h2>
+    <p style="color: #e0e0e0; font-size: 0.95rem;">
+        <span style="color: #ff4444;">{{ stats.best_pass.satellite_name }}</span>
+        — {{ "%.1f"|format(stats.best_pass.max_elevation) }}° max elevation
+        at {{ stats.best_pass.aos_time }}
+        from <span style="color: #ff4444;">{{ stats.best_pass.location_name }}</span>
+    </p>
+</div>
+{% endif %}
+
+<!-- Search history table -->
+<div class="section">
+    <h2>📋 SEARCH HISTORY</h2>
+
+    {% if searches %}
+    <table>
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>Time (UTC)</th>
+                <th>Location</th>
+                <th>Coordinates</th>
+                <th>Visible</th>
+                <th>Passes</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for s in searches %}
+            <tr>
+                <td style="color: #591616;">#{{ s.id }}</td>
+                <td>{{ s.timestamp }}</td>
+                <td>
+                    <span style="color: #ff4444;">
+                        {{ s.location_name or "Custom" }}
+                    </span>
+                </td>
+                <td style="color: #888; font-size: 0.8rem;">
+                    {{ "%.2f"|format(s.latitude) }}°N,
+                    {{ "%.2f"|format(s.longitude) }}°E
+                </td>
+                <td>
+                    {% if s.visible_count > 0 %}
+                        <span class="badge badge-visible">
+                            👁️ {{ s.visible_count }}
+                        </span>
+                    {% else %}
+                        <span class="badge badge-hidden">0</span>
+                    {% endif %}
+                </td>
+                <td>{{ s.total_satellites }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% else %}
+    <p style="color: #888; padding: 20px 0;">
+        No searches yet. <a href="/" style="color: #ff4444;">Track your first location!</a>
+    </p>
+    {% endif %}
+</div>
+
+<a href="/" style="text-decoration: none;">
+    <button class="btn btn-primary">← Back to Tracker</button>
+</a>
+
+{% endblock %}

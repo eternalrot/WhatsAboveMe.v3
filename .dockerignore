@@ -1,0 +1,36 @@
+# .dockerignore
+# Files NOT copied into the Docker image
+# Similar to .gitignore but for Docker
+
+# Virtual environment — Docker installs its own
+venv/
+.venv/
+
+# Git files
+.git/
+.gitignore
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Environment variables — loaded via env_file in compose
+.env
+
+# Generated files
+app.log
+database.db
+*.png
+satellite_map.html
+static/map.html
+report_*.json
+report_*.txt
+
+# IDE files
+.vscode/
+.idea/
+
+# README
+README.md

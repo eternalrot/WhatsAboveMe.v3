@@ -1,0 +1,33 @@
+# Secret credentials — never commit to GitHub!
+.env
+
+# Virtual environment folder
+venv/
+
+# Log files
+app.log
+
+# Python cache files
+__pycache__/
+*.pyc
+*.pyo
+
+# VS Code settings
+.vscode/
+
+# My personal notes
+.txt
+
+# Matplotlib chart exports
+sky_map.png
+distances.png
+
+# HTML site
+satellite_map.html
+static/map.html
+
+#Database
+database.db
+
+#Gunicorn
+python -m pip install gunicorn==21.2.0

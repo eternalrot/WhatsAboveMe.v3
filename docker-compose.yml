@@ -1,0 +1,38 @@
+# docker-compose.yml
+# Defines services, volumes, and environment for the app
+# Run with: docker compose up
+
+version: "3.9"
+
+services:
+
+  # ── Main application ─────────────────────────────────────
+  web:
+    # Build from Dockerfile in current directory
+    build: .
+
+    # Container name (easier to reference)
+    container_name: whats-above-me
+
+    # Map host port 5000 to container port 5000
+    # Access at http://localhost:5000
+    ports:
+      - "5000:5000"
+
+    # Load credentials from .env file
+    env_file:
+      - .env
+
+    # Mount volumes — files that persist between container restarts
+    volumes:
+      # Database persists even if container is rebuilt
+      - ./database.db:/app/database.db
+
+      # Logs persist on your machine
+      - ./app.log:/app/app.log
+
+      # Static files (map.html gets regenerated)
+      - ./static:/app/static
+
+    # Restart policy — restart if container crashes
+    restart: unless-stopped
